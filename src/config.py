@@ -15,3 +15,7 @@ URL_DVF = "https://files.data.gouv.fr/geo-dvf/latest/csv"
 # Fichier d'une année pour un département : {URL_DVF}/{annee}/departements/{dep}.csv.gz
 
 TYPES_BIEN = ["Maison", "Appartement"]
+
+# Années à charger : les 5 dernières publiées dans l'index geo-dvf.
+# L'index est mis à jour deux fois par an (avril et octobre) : à vérifier si une année disparaît.
+ANNEES = [2021, 2022, 2023, 2024, 2025]
