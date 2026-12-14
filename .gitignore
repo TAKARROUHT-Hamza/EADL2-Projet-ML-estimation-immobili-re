@@ -1,0 +1,17 @@
+# Données DVF brutes et jeu nettoyé : jamais dans Git, le pipeline les retélécharge
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Système
+.DS_Store
+Thumbs.db
+desktop.ini

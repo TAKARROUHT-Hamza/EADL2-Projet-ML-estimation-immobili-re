@@ -1,0 +1,5 @@
+# En plus, pour le notebook d'analyse exploratoire (phase A)
+-r requirements.txt
+matplotlib==3.10.9
+notebook==7.6.6
+nbconvert==7.17.2

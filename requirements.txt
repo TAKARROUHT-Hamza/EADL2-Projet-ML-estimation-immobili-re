@@ -1,0 +1,9 @@
+# Dépendances du pipeline et de l'app (installées par GitHub Actions et par Render).
+# Versions figées : un modèle joblib doit être relu avec la même version de scikit-learn.
+pandas==2.3.3
+numpy==2.2.6
+scikit-learn==1.7.2
+joblib==1.6.0
+requests==2.34.2
+flask==3.1.3
+gunicorn==27.0.1
