@@ -1,0 +1,20 @@
+[ingestion] 369,120 lignes brutes, 40 colonnes, du 04/01/2021 au 31/12/2025
+[regroupement] 117,512 ventes -> 89,531 avec logement -> 84,712 ventes d'un seul logement
+[qualité] DVF (base + test) accepté : 70,177 lignes, manquants max 1.1%, lignes aberrantes 2.2%
+[nettoyage] prix manquant ou symbolique      -   64
+[nettoyage] surface ou pièces invalides      -   36
+[nettoyage] surface trop grande              -   39
+[nettoyage] prix au m² invraisemblable       -  403
+[nettoyage] coordonnées manquantes           -  784
+[nettoyage] terrain de maison > 1 ha         -  238
+[nettoyage] 70,177 -> 68,613 ventes (2.2% retirées)
+[actualisation] prix ramenés au 2025T4, coefficient de 0.879 à 1.003
+[découpage] entraînement 60,276 ventes, test 8,337 ventes
+[entraînement] Maison : boosting entraîné sur 36,857 ventes
+[entraînement] Appartement : boosting entraîné sur 23,419 ventes
+[évaluation] Maison       nouveau MAE 52,244 € (R² 0.666) | baseline linéaire MAE 58,335 € -> PROMU
+[évaluation] Appartement  nouveau MAE 24,164 € (R² 0.754) | baseline linéaire MAE 31,264 € -> PROMU
+[sauvegarde] models/v1/maison.joblib (0.3 Mo)
+[sauvegarde] models/v1/appartement.joblib (0.4 Mo)
+[sauvegarde] v1 enregistrée, en production : {'Maison': 'v1', 'Appartement': 'v1'}
+[pipeline] terminé en 12.1 s : v1 promue, à redéployer

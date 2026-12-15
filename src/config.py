@@ -52,3 +52,18 @@ DATE_DEBUT_TEST = "2025-07-01"
 
 # --- Prix au m² de référence par zone ---
 MIN_VENTES_ZONE = 30            # sous ce nombre de ventes, on remonte à la zone plus large
+
+# --- Modélisation : un modèle par type de bien ---
+CIBLE = "prix_actualise"
+VARIABLES = {
+    "Maison": ["surface_reelle_bati", "nombre_pieces_principales", "surface_terrain",
+               "nb_dependances", "longitude", "latitude", "prix_m2_ref"],
+    "Appartement": ["surface_reelle_bati", "nombre_pieces_principales", "nombre_lots",
+                    "nb_dependances", "longitude", "latitude", "prix_m2_ref"],
+}
+MOIS_VALIDATION = 6             # derniers mois de l'entraînement, pour comparer les algorithmes
+# Algorithme mis en production : "lineaire", "foret" ou "boosting".
+# Choisi sur la validation chronologique (notebook 02) : le boosting fait jeu égal avec la forêt
+# sur les maisons et mieux sur les appartements, pour un fichier de moins de 1 Mo.
+ALGORITHME = "boosting"
+FICHIER_METRIQUES = MODELS / "metrics.json"

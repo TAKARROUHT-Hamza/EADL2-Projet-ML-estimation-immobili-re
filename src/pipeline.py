@@ -4,8 +4,19 @@ Le notebook (phase A) et GitHub Actions (phase B) appellent les mêmes fonctions
 Étapes : ingestion -> contrôles qualité -> prétraitement -> entraînement
          -> évaluation -> sauvegarde du modèle versionné.
 """
+import json
+import os
+import sys
+import time
+from datetime import datetime
+
+import joblib
+import numpy as np
 import pandas as pd
 import requests
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 
 from src import config
 
@@ -260,3 +271,239 @@ def ajouter_prix_m2_reference(ventes, reference):
         .fillna(ventes["type_local"].map(reference["departement"]))
     )
     return ventes
+
+
+def charger_lots():
+    """Charge les nouveaux lots déposés dans data/incoming (un fichier CSV par lot)."""
+    lots = {}
+    for chemin in sorted(config.DATA_INCOMING.glob("*.csv")):
+        lots[chemin.name] = pd.read_csv(
+            chemin, parse_dates=["date_mutation"],
+            dtype={"code_postal": str, "code_commune": str, "id_mutation": str})
+        print(f"[ingestion] lot {chemin.name} : {len(lots[chemin.name]):,} lignes")
+    return lots
+
+
+def preparer_donnees():
+    """Enchaîne ingestion, contrôles qualité et prétraitement. Retourne (ventes propres, rapports qualité).
+
+    Les données d'entraînement sont la base DVF (jusqu'à DATE_FIN_BASE) plus les lots de
+    data/incoming. Le jeu de test (à partir de DATE_DEBUT_TEST) vient toujours de DVF.
+    """
+    dvf = regrouper_par_vente(charger_dvf())
+    base = dvf[dvf["date_mutation"] <= config.DATE_FIN_BASE]
+    test = dvf[dvf["date_mutation"] >= config.DATE_DEBUT_TEST]
+    rapports = [controler_qualite(pd.concat([base, test]), "DVF (base + test)")]
+
+    morceaux = [base, test]
+    for nom, lot in charger_lots().items():
+        rapports.append(controler_qualite(lot, nom))          # un lot invalide arrête tout
+        # Un lot ne doit jamais contenir de ventes de la période de test
+        morceaux.append(lot[lot["date_mutation"] < config.DATE_DEBUT_TEST][config.COLONNES_VENTE])
+
+    ventes = pd.concat(morceaux, ignore_index=True).drop_duplicates("id_mutation")
+    ventes = actualiser_prix(nettoyer(ventes))
+    config.DATA_PROCESSED.mkdir(parents=True, exist_ok=True)
+    ventes.to_csv(config.DATA_PROCESSED / "ventes_nettoyees.csv", index=False)
+    return ventes, rapports
+
+
+# ---------------------------------------------------------------------------
+# Étape 4 : entraînement
+# ---------------------------------------------------------------------------
+
+def creer_modele(algorithme):
+    """Retourne un modèle scikit-learn non entraîné."""
+    if algorithme == "lineaire":      # baseline
+        return LinearRegression()
+    if algorithme == "foret":         # forêt bornée (feuilles >= 10 ventes) pour limiter la taille du fichier
+        return RandomForestRegressor(n_estimators=100, min_samples_leaf=10, max_features=0.5,
+                                     n_jobs=-1, random_state=0)
+    if algorithme == "boosting":
+        return HistGradientBoostingRegressor(max_iter=400, learning_rate=0.05, random_state=0)
+    raise ValueError(f"algorithme inconnu : {algorithme}")
+
+
+def estimer(artefact, code_commune, surface, pieces, surface_terrain=0, nb_dependances=0, nombre_lots=0):
+    """Estime le prix d'un bien décrit par l'utilisateur (fonction appelée par l'app Flask)."""
+    commune = artefact["communes"][code_commune]
+    bien = pd.DataFrame([{
+        "type_local": artefact["type_bien"], "surface_reelle_bati": surface,
+        "nombre_pieces_principales": pieces, "surface_terrain": surface_terrain,
+        "nb_dependances": nb_dependances, "nombre_lots": nombre_lots,
+        "code_commune": code_commune, "code_postal": commune["code_postal"],
+        "longitude": commune["longitude"], "latitude": commune["latitude"]}])
+    return float(predire(artefact, bien)[0])
+
+
+def entrainer_un_modele(entrainement, type_bien, algorithme):
+    """Entraîne le modèle d'un type de bien et retourne un « artefact » : tout ce qu'il faut pour prédire."""
+    donnees = entrainement[entrainement["type_local"] == type_bien]
+    reference = calculer_prix_m2_reference(donnees)
+    variables = config.VARIABLES[type_bien]
+    modele = creer_modele(algorithme)
+    modele.fit(ajouter_prix_m2_reference(donnees, reference)[variables], donnees[config.CIBLE])
+    return {"type_bien": type_bien, "algorithme": algorithme, "modele": modele,
+            "variables": variables, "prix_m2_ref": reference, "nb_ventes": len(donnees)}
+
+
+def predire(artefact, ventes):
+    """Prédit le prix des ventes données avec un artefact (ajoute lui-même le prix au m² de référence)."""
+    donnees = ajouter_prix_m2_reference(ventes, artefact["prix_m2_ref"])
+    return artefact["modele"].predict(donnees[artefact["variables"]])
+
+
+def table_communes(entrainement):
+    """Pour chaque commune : nom, code postal le plus fréquent et position moyenne des ventes.
+
+    Sert à l'app : l'utilisateur choisit une commune, on en déduit les coordonnées.
+    """
+    communes = entrainement.groupby("code_commune").agg(
+        nom=("nom_commune", "first"),
+        code_postal=("code_postal", lambda s: s.mode().iloc[0]),
+        longitude=("longitude", "mean"), latitude=("latitude", "mean"))
+    return communes.round(5).to_dict("index")
+
+
+def entrainer(entrainement, algorithme=None):
+    """Entraîne un modèle par type de bien avec l'algorithme de production."""
+    algorithme = algorithme or config.ALGORITHME
+    artefacts = {t: entrainer_un_modele(entrainement, t, algorithme) for t in config.TYPES_BIEN}
+    communes = table_communes(entrainement)
+    for artefact in artefacts.values():
+        artefact["communes"] = communes
+    for t, a in artefacts.items():
+        print(f"[entraînement] {t} : {algorithme} entraîné sur {a['nb_ventes']:,} ventes")
+    return artefacts
+
+
+# ---------------------------------------------------------------------------
+# Étape 5 : évaluation
+# ---------------------------------------------------------------------------
+
+def mesurer(artefact, test):
+    """Calcule RMSE, MAE, R² et l'erreur médiane en % d'un artefact sur le jeu de test de son type."""
+    donnees = test[test["type_local"] == artefact["type_bien"]]
+    reel, predit = donnees[config.CIBLE], predire(artefact, donnees)
+    return {"mae": round(float(mean_absolute_error(reel, predit))),
+            "rmse": round(float(root_mean_squared_error(reel, predit))),
+            "r2": round(float(r2_score(reel, predit)), 3),
+            "erreur_mediane_pct": round(float(np.median(np.abs(predit - reel) / reel) * 100), 1),
+            "nb_ventes_test": len(donnees)}
+
+
+def comparer_algorithmes(entrainement):
+    """Compare les trois algorithmes sur une validation chronologique (phase A, notebook).
+
+    Les MOIS_VALIDATION derniers mois de l'entraînement servent de validation :
+    le jeu de test n'est pas touché pour choisir l'algorithme.
+    """
+    limite = entrainement["date_mutation"].max() - pd.DateOffset(months=config.MOIS_VALIDATION)
+    apprentissage = entrainement[entrainement["date_mutation"] <= limite]
+    validation = entrainement[entrainement["date_mutation"] > limite]
+    lignes = []
+    for type_bien in config.TYPES_BIEN:
+        for algorithme in ["lineaire", "foret", "boosting"]:
+            artefact = entrainer_un_modele(apprentissage, type_bien, algorithme)
+            lignes.append({"type_bien": type_bien, "algorithme": algorithme, **mesurer(artefact, validation)})
+    return pd.DataFrame(lignes)
+
+
+def lire_metriques():
+    """Lit models/metrics.json (historique des versions et version servie par type de bien)."""
+    if config.FICHIER_METRIQUES.exists():
+        return json.loads(config.FICHIER_METRIQUES.read_text(encoding="utf-8"))
+    return {"en_production": {}, "versions": []}
+
+
+def charger_modele_en_production(type_bien):
+    """Retourne (version, artefact) du modèle servi pour ce type, ou (None, None) s'il n'y en a pas."""
+    version = lire_metriques()["en_production"].get(type_bien)
+    if version is None:
+        return None, None
+    return version, joblib.load(config.MODELS / version / f"{type_bien.lower()}.joblib")
+
+
+def evaluer(artefacts, entrainement, test):
+    """Évalue les nouveaux modèles et décide, pour chaque type de bien, s'il remplace l'ancien.
+
+    Référence de comparaison : le modèle en production s'il existe, sinon la baseline linéaire.
+    Les deux sont mesurés sur le même jeu de test. Règle : le nouveau est promu seulement si
+    sa MAE est strictement plus basse. Sinon on garde l'ancien.
+    """
+    resultats = {}
+    for type_bien, artefact in artefacts.items():
+        nouveau = mesurer(artefact, test)
+        version_prod, artefact_prod = charger_modele_en_production(type_bien)
+        if artefact_prod is None:
+            nom_reference = "baseline linéaire"
+            reference = mesurer(entrainer_un_modele(entrainement, type_bien, "lineaire"), test)
+        else:
+            nom_reference = version_prod
+            reference = mesurer(artefact_prod, test)
+        promu = nouveau["mae"] < reference["mae"]
+        resultats[type_bien] = {"nouveau": nouveau, "reference": {"nom": nom_reference, **reference},
+                                "promu": promu}
+        print(f"[évaluation] {type_bien:<12} nouveau MAE {nouveau['mae']:,} € (R² {nouveau['r2']}) | "
+              f"{nom_reference} MAE {reference['mae']:,} € -> {'PROMU' if promu else 'REFUSÉ, on garde ' + nom_reference}")
+    return resultats
+
+
+# ---------------------------------------------------------------------------
+# Étape 6 : sauvegarde du modèle versionné
+# ---------------------------------------------------------------------------
+
+def sauvegarder(artefacts, resultats, infos):
+    """Enregistre la nouvelle version : fichiers joblib des modèles promus et entrée dans metrics.json.
+
+    Une version refusée est tout de même tracée dans metrics.json (preuve que l'évaluation décide),
+    mais ses modèles ne sont pas enregistrés et la version servie ne change pas.
+    """
+    metriques = lire_metriques()
+    version = f"v{len(metriques['versions']) + 1}"
+    for type_bien, resultat in resultats.items():
+        if resultat["promu"]:
+            dossier = config.MODELS / version
+            dossier.mkdir(parents=True, exist_ok=True)
+            chemin = dossier / f"{type_bien.lower()}.joblib"
+            joblib.dump(artefacts[type_bien], chemin, compress=3)
+            metriques["en_production"][type_bien] = version
+            print(f"[sauvegarde] {chemin.relative_to(config.RACINE)} ({chemin.stat().st_size / 1e6:.1f} Mo)")
+    metriques["versions"].append({"version": version, "date": datetime.now().isoformat(timespec="seconds"),
+                                  "algorithme": config.ALGORITHME, **infos, "resultats": resultats})
+    config.FICHIER_METRIQUES.write_text(json.dumps(metriques, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[sauvegarde] {version} enregistrée, en production : {metriques['en_production']}")
+    return version
+
+
+# ---------------------------------------------------------------------------
+# Pipeline complet (phase B) : python -m src.pipeline
+# ---------------------------------------------------------------------------
+
+def executer_pipeline():
+    """Exécute les six étapes dans l'ordre. C'est ce que lance GitHub Actions."""
+    debut = time.time()
+    ventes, rapports_qualite = preparer_donnees()              # étapes 1 à 3
+    entrainement, test = decouper(ventes)
+    artefacts = entrainer(entrainement)                        # étape 4
+    resultats = evaluer(artefacts, entrainement, test)         # étape 5
+    infos = {"duree_s": round(time.time() - debut, 1),
+             "ventes_entrainement": len(entrainement), "ventes_test": len(test),
+             "lots": [r["jeu"] for r in rapports_qualite[1:]], "qualite": rapports_qualite}
+    version = sauvegarder(artefacts, resultats, infos)         # étape 6
+    promu = any(r["promu"] for r in resultats.values())
+    print(f"[pipeline] terminé en {infos['duree_s']} s : {version} "
+          f"{'promue, à redéployer' if promu else 'refusée, la production ne change pas'}")
+    # Indique à GitHub Actions s'il faut redéployer
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as sortie:
+            sortie.write(f"promu={'true' if promu else 'false'}\nversion={version}\n")
+    return version, resultats
+
+
+if __name__ == "__main__":
+    try:
+        executer_pipeline()
+    except ValueError as erreur:       # contrôle qualité refusé : le pipeline s'arrête en erreur
+        print(erreur)
+        sys.exit(1)
