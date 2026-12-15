@@ -62,6 +62,26 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 ```
 
+## Obtenir les données
+
+Les données ne sont pas dans le dépôt : elles se téléchargent depuis data.gouv.fr.
+Depuis la racine du projet, après l'installation :
+
+```bash
+python -c "from src.pipeline import telecharger_dvf; telecharger_dvf()"
+```
+
+Cette commande place cinq fichiers dans `data/raw/` (`dvf_77_2021.csv.gz` à `dvf_77_2025.csv.gz`,
+environ 10 Mo au total). Un fichier déjà présent n'est pas retéléchargé. Le notebook et le pipeline
+appellent la même fonction : il n'y a rien d'autre à faire.
+
+En cas de blocage réseau, les fichiers se récupèrent à la main à l'adresse
+`https://files.data.gouv.fr/geo-dvf/latest/csv/{année}/departements/77.csv.gz`,
+à enregistrer dans `data/raw/` sous le nom `dvf_77_{année}.csv.gz`, sans les décompresser.
+
+Les fichiers de data.gouv.fr sont mis à jour deux fois par an (avril et octobre) : après une mise à
+jour, les chiffres peuvent différer légèrement de ceux du README.
+
 ## Utilisation (état actuel)
 
 Charger les données et obtenir une ligne par vente :
