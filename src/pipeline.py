@@ -389,7 +389,7 @@ def mesurer(artefact, test):
             "rmse": round(float(root_mean_squared_error(reel, predit))),
             "r2": round(float(r2_score(reel, predit)), 3),
             "erreur_mediane_pct": round(float(np.median(np.abs(predit - reel) / reel) * 100), 1),
-            "nb_ventes_test": len(donnees)}
+            "nb_ventes": len(donnees)}
 
 
 def comparer_algorithmes(entrainement):
@@ -397,6 +397,8 @@ def comparer_algorithmes(entrainement):
 
     Les MOIS_VALIDATION derniers mois de l'entraînement servent de validation :
     le jeu de test n'est pas touché pour choisir l'algorithme.
+    Chaque modèle est mesuré deux fois : sur les ventes qui ont servi à l'apprendre
+    (erreur d'apprentissage) et sur la validation. L'écart entre les deux mesure le surapprentissage.
     """
     limite = entrainement["date_mutation"].max() - pd.DateOffset(months=config.MOIS_VALIDATION)
     apprentissage = entrainement[entrainement["date_mutation"] <= limite]
@@ -405,7 +407,9 @@ def comparer_algorithmes(entrainement):
     for type_bien in config.TYPES_BIEN:
         for algorithme in ["lineaire", "foret", "boosting"]:
             artefact = entrainer_un_modele(apprentissage, type_bien, algorithme)
-            lignes.append({"type_bien": type_bien, "algorithme": algorithme, **mesurer(artefact, validation)})
+            for jeu, donnees in [("apprentissage", apprentissage), ("validation", validation)]:
+                lignes.append({"type_bien": type_bien, "algorithme": algorithme, "jeu": jeu,
+                               **mesurer(artefact, donnees)})
     return pd.DataFrame(lignes)
 
 

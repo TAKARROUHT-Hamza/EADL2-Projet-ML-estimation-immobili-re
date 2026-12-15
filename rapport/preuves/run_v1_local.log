@@ -17,4 +17,4 @@
 [sauvegarde] models/v1/maison.joblib (0.3 Mo)
 [sauvegarde] models/v1/appartement.joblib (0.4 Mo)
 [sauvegarde] v1 enregistrée, en production : {'Maison': 'v1', 'Appartement': 'v1'}
-[pipeline] terminé en 12.1 s : v1 promue, à redéployer
+[pipeline] terminé en 12.4 s : v1 promue, à redéployer

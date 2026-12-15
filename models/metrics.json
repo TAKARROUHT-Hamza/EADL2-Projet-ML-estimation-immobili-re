@@ -6,9 +6,9 @@
   "versions": [
     {
       "version": "v1",
-      "date": "2026-12-15T08:45:39",
+      "date": "2026-12-15T09:21:10",
       "algorithme": "boosting",
-      "duree_s": 12.1,
+      "duree_s": 12.4,
       "ventes_entrainement": 60276,
       "ventes_test": 8337,
       "lots": [],
@@ -28,7 +28,7 @@
             "rmse": 83745,
             "r2": 0.666,
             "erreur_mediane_pct": 12.8,
-            "nb_ventes_test": 5284
+            "nb_ventes": 5284
           },
           "reference": {
             "nom": "baseline linéaire",
@@ -36,7 +36,7 @@
             "rmse": 92233,
             "r2": 0.595,
             "erreur_mediane_pct": 15.1,
-            "nb_ventes_test": 5284
+            "nb_ventes": 5284
           },
           "promu": true
         },
@@ -46,7 +46,7 @@
             "rmse": 36272,
             "r2": 0.754,
             "erreur_mediane_pct": 10.4,
-            "nb_ventes_test": 3053
+            "nb_ventes": 3053
           },
           "reference": {
             "nom": "baseline linéaire",
@@ -54,7 +54,7 @@
             "rmse": 44405,
             "r2": 0.631,
             "erreur_mediane_pct": 13.7,
-            "nb_ventes_test": 3053
+            "nb_ventes": 3053
           },
           "promu": true
         }
