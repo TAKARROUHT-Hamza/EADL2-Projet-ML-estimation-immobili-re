@@ -25,10 +25,9 @@ for type_bien in config.TYPES_BIEN:
     MODELES[type_bien] = {"version": version, "artefact": artefact, "date": entree["date"][:10],
                           "mesures": entree["resultats"][type_bien]["nouveau"]}
 
-# Liste des communes proposées dans le formulaire : (code, nom, code postal), triée par nom
-_communes = MODELES["Maison"]["artefact"]["communes"]
-COMMUNES = sorted(((code, c["nom"], c["code_postal"]) for code, c in _communes.items()),
-                  key=lambda c: c[1])
+# Rues proposées dans le formulaire : celles où au moins une vente a eu lieu (elles donnent la position du bien)
+_rues = MODELES["Maison"]["artefact"]["rues"]
+RUES = sorted(_rues)
 
 
 def lire_bien(source):
@@ -36,9 +35,9 @@ def lire_bien(source):
     type_bien = source.get("type_bien")
     if type_bien not in config.TYPES_BIEN:
         raise ValueError("Le type de bien doit être Maison ou Appartement.")
-    code_commune = str(source.get("code_commune", ""))
-    if code_commune not in _communes:
-        raise ValueError("Commune inconnue : choisissez une commune de Seine-et-Marne dans la liste.")
+    rue = str(source.get("rue", "")).strip().upper()
+    if rue not in _rues:
+        raise ValueError(f"Rue inconnue : choisissez une rue de {config.VILLE} dans la liste proposée.")
     try:
         surface = float(source.get("surface"))
         pieces = int(source.get("pieces"))
@@ -52,23 +51,24 @@ def lire_bien(source):
     if not 1 <= pieces <= 15:
         raise ValueError("Le nombre de pièces doit être compris entre 1 et 15.")
     if not 0 <= terrain <= config.TERRAIN_MAX_MAISON or not 0 <= dependances <= 10:
-        raise ValueError("Le terrain doit faire au plus 10 000 m² et les dépendances être au plus 10.")
-    return {"type_bien": type_bien, "code_commune": code_commune, "surface": surface, "pieces": pieces,
+        raise ValueError(f"Le terrain doit faire au plus {config.TERRAIN_MAX_MAISON} m² "
+                         "et les dépendances être au plus 10.")
+    return {"type_bien": type_bien, "rue": rue, "surface": surface, "pieces": pieces,
             "surface_terrain": terrain if type_bien == "Maison" else 0, "nb_dependances": dependances,
-            # un appartement est vendu comme un lot de copropriété, une maison n'en a pas
-            "nombre_lots": 1 if type_bien == "Appartement" else 0}
+            # en copropriété, l'appartement et chaque dépendance (cave, parking) sont des lots distincts
+            "nombre_lots": 1 + dependances if type_bien == "Appartement" else 0}
 
 
 def calculer(bien):
     """Estime le prix et l'accompagne d'une fourchette (erreur médiane du modèle sur le jeu de test)."""
     modele = MODELES[bien["type_bien"]]
-    prix = estimer(modele["artefact"], bien["code_commune"], bien["surface"], bien["pieces"],
+    prix = estimer(modele["artefact"], bien["rue"], bien["surface"], bien["pieces"],
                    bien["surface_terrain"], bien["nb_dependances"], bien["nombre_lots"])
     marge = modele["mesures"]["erreur_mediane_pct"] / 100
     return {"prix_estime": round(prix), "fourchette_basse": round(prix * (1 - marge)),
             "fourchette_haute": round(prix * (1 + marge)),
             "prix_m2": round(prix / bien["surface"]),
-            "commune": _communes[bien["code_commune"]]["nom"],
+            "rue": bien["rue"], "ville": config.VILLE,
             "version_modele": modele["version"], "erreur_mediane_pct": modele["mesures"]["erreur_mediane_pct"],
             "trimestre_reference": config.TRIMESTRE_REFERENCE}
 
@@ -81,13 +81,14 @@ def accueil():
             resultat = calculer(lire_bien(request.form))
         except ValueError as e:
             erreur = str(e)
-    return render_template("index.html", communes=COMMUNES, modeles=MODELES, saisie=request.form,
-                           resultat=resultat, erreur=erreur, reference=config.TRIMESTRE_REFERENCE)
+    return render_template("index.html", rues=RUES, modeles=MODELES, saisie=request.form, ville=config.VILLE,
+                           resultat=resultat, erreur=erreur, reference=config.TRIMESTRE_REFERENCE,
+                           terrain_max=config.TERRAIN_MAX_MAISON)
 
 
 @app.route("/api/estimer", methods=["POST"])
 def api_estimer():
-    """API JSON. Exemple de corps : {"type_bien": "Maison", "code_commune": "77284", "surface": 100, "pieces": 5}"""
+    """API JSON. Exemple de corps : {"type_bien": "Maison", "rue": "AV GEORGES DUMAS", "surface": 100, "pieces": 5}"""
     try:
         return jsonify(calculer(lire_bien(request.get_json(force=True, silent=True) or {})))
     except ValueError as e:

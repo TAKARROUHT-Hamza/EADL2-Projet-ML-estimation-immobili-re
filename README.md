@@ -1,7 +1,7 @@
-# Estimation immobilière — Seine-et-Marne (77)
+# Estimation immobilière — Limoges
 
 Projet de machine learning de bout en bout (EADL2, 3iL) : un moteur qui estime le prix de vente
-d'une maison ou d'un appartement à partir des données ouvertes DVF, avec un pipeline automatisé
+d'une maison ou d'un appartement à Limoges à partir des données ouvertes DVF, avec un pipeline automatisé
 (nouvelles données → réentraînement → évaluation → redéploiement).
 
 Le sujet complet est dans `Exercice_ML_Estimation_Immobiliere.pdf` (fourni par l'école, hors dépôt).
@@ -11,8 +11,8 @@ Le sujet complet est dans `Exercice_ML_Estimation_Immobiliere.pdf` (fourni par l
 | # | Étape | État |
 |---|---|---|
 | 0 | Structure du projet, dépendances | Fait |
-| 1 | Ingestion des données DVF (2021-2025, département 77) | Fait |
-| 2 | Analyse exploratoire (notebook, 6 graphiques, synthèse qualité) | Fait |
+| 1 | Ingestion des fichiers officiels DVF, filtrés sur Limoges | Fait |
+| 2 | Analyse exploratoire (notebook, graphiques, matrice de corrélation, synthèse qualité) | Fait |
 | 3 | Contrôles qualité et prétraitement (nettoyage, actualisation INSEE, prix au m² de référence) | Fait |
 | 4 | Entraînement et évaluation (baseline linéaire, Random Forest, Gradient Boosting) | Fait |
 | 5 | Sauvegarde du modèle v1 et application Flask en local | Fait |
@@ -22,10 +22,11 @@ Le sujet complet est dans `Exercice_ML_Estimation_Immobiliere.pdf` (fourni par l
 
 ## Choix du projet
 
-- **Zone** : département 77. Après regroupement, 84 712 ventes d'un seul logement
-  (52 099 maisons, 32 613 appartements), ce qui permet deux modèles séparés.
-- **Données** : DVF géolocalisées, 5 dernières années publiées (2021 à 2025),
-  <https://files.data.gouv.fr/geo-dvf/latest/csv/>.
+- **Zone** : la commune de Limoges (département 87, commune 85 dans DVF).
+- **Données** : les six fichiers officiels « Demandes de valeurs foncières » de la DGFiP, édition d'octobre 2026
+  (`valeursfoncieres-2021-s2.txt` à `valeursfoncieres-2026-s1.txt`),
+  <https://www.data.gouv.fr/datasets/demandes-de-valeurs-foncieres>.
+  Période : 01/07/2021 au 30/06/2026, soit cinq ans.
 - **Déclencheur de la phase B** : GitHub Actions, sur un push dans `data/incoming/`.
 - **Déploiement** : Flask en local, puis Render.
 - **Règle de promotion** : un nouveau modèle ne remplace l'ancien que s'il fait mieux sur le même jeu de test.
@@ -33,12 +34,12 @@ Le sujet complet est dans `Exercice_ML_Estimation_Immobiliere.pdf` (fourni par l
 ## Structure
 
 ```
-data/raw/          DVF brutes — hors Git, téléchargées par le pipeline
+data/raw/          fichiers DVF et extraits de Limoges — hors Git, téléchargés par le pipeline
 data/processed/    jeu nettoyé — hors Git
 data/incoming/     nouveaux lots de données (déclencheur de la phase B)
 data/reference/    indices Notaires-INSEE
-notebooks/         analyse exploratoire et modélisation
-src/config.py      zone, années, chemins, seuils
+notebooks/         analyse exploratoire et modélisation (local ou Google Colab)
+src/config.py      zone, fichiers, période, seuils
 src/pipeline.py    une fonction par étape du pipeline
 models/            versions du modèle (v1, v2…) et metrics.json
 app/               application Flask
@@ -47,10 +48,19 @@ scripts/           générateur du lot v2
 rapport/           rapport, figures, preuves de la phase B
 ```
 
-Toute la logique est dans `src/pipeline.py`. Le notebook et GitHub Actions appellent les mêmes
+Toute la logique est dans `src/pipeline.py`. Les notebooks et GitHub Actions appellent les mêmes
 fonctions : il n'y a pas de code dupliqué.
 
-## Installation
+## Utiliser les notebooks sur Google Colab
+
+1. Ouvrir <https://colab.research.google.com>, onglet « GitHub », et coller l'adresse du dépôt.
+2. Choisir `notebooks/01_analyse_exploratoire.ipynb` ou `notebooks/02_modelisation.ipynb`.
+3. Exécuter toutes les cellules. La première cellule clone le dépôt ; le notebook télécharge ensuite
+   lui-même les fichiers DVF et en extrait Limoges (environ 370 Mo à télécharger).
+
+Le dépôt doit être public pour que Colab puisse le cloner sans identifiants.
+
+## Installation en local
 
 Python 3.10 ou plus récent.
 
@@ -64,23 +74,21 @@ pip install -r requirements-dev.txt
 
 ## Obtenir les données
 
-Les données ne sont pas dans le dépôt : elles se téléchargent depuis data.gouv.fr.
-Depuis la racine du projet, après l'installation :
+Les données ne sont pas dans le dépôt. Depuis la racine du projet, après l'installation :
 
 ```bash
 python -c "from src.pipeline import telecharger_dvf; telecharger_dvf()"
 ```
 
-Cette commande place cinq fichiers dans `data/raw/` (`dvf_77_2021.csv.gz` à `dvf_77_2025.csv.gz`,
-environ 10 Mo au total). Un fichier déjà présent n'est pas retéléchargé. Le notebook et le pipeline
-appellent la même fonction : il n'y a rien d'autre à faire.
+Cette commande télécharge les six archives nationales depuis data.gouv.fr (de 32 à 87 Mo chacune) dans
+`data/raw/`, puis en extrait les lignes de Limoges dans six petits fichiers
+`dvf_limoges_2021-s2.csv` à `dvf_limoges_2026-s1.csv`. Une archive ou un extrait déjà présent n'est pas refait.
 
-En cas de blocage réseau, les fichiers se récupèrent à la main à l'adresse
-`https://files.data.gouv.fr/geo-dvf/latest/csv/{année}/departements/77.csv.gz`,
-à enregistrer dans `data/raw/` sous le nom `dvf_77_{année}.csv.gz`, sans les décompresser.
+En cas de blocage réseau, les archives se téléchargent à la main depuis la page du jeu de données
+(lien ci-dessus) et se déposent telles quelles dans `data/raw/`, sans les décompresser.
 
-Les fichiers de data.gouv.fr sont mis à jour deux fois par an (avril et octobre) : après une mise à
-jour, les chiffres peuvent différer légèrement de ceux du README.
+Les fichiers de data.gouv.fr sont remplacés deux fois par an (avril et octobre). Après une nouvelle édition,
+les adresses de `src/config.py` sont à mettre à jour et les chiffres changeront.
 
 ## Utilisation
 
@@ -96,16 +104,17 @@ python -c "from src.pipeline import preparer_donnees; preparer_donnees()"
 ```
 
 Le résultat est écrit dans `data/processed/ventes_nettoyees.csv` (hors Git, une ligne par vente).
-La commande enchaîne quatre fonctions, que l'on peut aussi appeler une par une :
+La commande enchaîne cinq fonctions, que l'on peut aussi appeler une par une :
 
 | Fonction | Rôle |
 |---|---|
+| `charger_dvf` | Lit les extraits de Limoges, convertit dates et nombres, reconstruit l'identifiant de vente |
 | `regrouper_par_vente` | Passe des lignes DVF à une ligne par vente d'un seul logement |
 | `controler_qualite` | Vérifie le schéma, les manquants et la part de valeurs aberrantes ; arrête tout si un jeu est invalide |
 | `nettoyer` | Applique les règles de nettoyage et affiche la perte par règle |
-| `actualiser_prix` | Ramène les prix au 4e trimestre 2025 avec l'indice Notaires-INSEE |
+| `actualiser_prix` | Ramène les prix au 2e trimestre 2026 avec l'indice Notaires-INSEE |
 
-Les seuils (prix au m² entre 500 et 10 000 €, surface maximale, etc.) sont dans `src/config.py`.
+Les seuils (prix au m² entre 300 et 5 000 €, surface maximale, etc.) sont dans `src/config.py`.
 
 ### Lancer le pipeline complet
 
@@ -123,10 +132,10 @@ L'historique et la version servie sont dans `models/metrics.json`.
 python app/app.py
 ```
 
-Puis ouvrir <http://127.0.0.1:5000>. L'app propose un formulaire et deux points d'API :
-`POST /api/estimer` et `GET /api/version`.
+Puis ouvrir <http://127.0.0.1:5000>. L'app propose un formulaire (type de bien, rue, surface, pièces) et
+deux points d'API : `POST /api/estimer` et `GET /api/version`.
 
-### Ouvrir les notebooks
+### Ouvrir les notebooks en local
 
 ```bash
 jupyter notebook notebooks/
@@ -137,23 +146,30 @@ et évalue les modèles.
 
 ## Résultats
 
-Données après nettoyage : 82 938 ventes sur 84 712 (2,1 % retirées). Découpage chronologique :
-entraînement jusqu'au 30/06/2024 (60 276 ventes), test figé du 01/07/2025 au 31/12/2025 (8 337 ventes).
-Les ventes entre les deux dates serviront de lot v2 pour la phase B.
+Données : 34 599 lignes DVF pour Limoges, soit 9 505 ventes d'un seul logement (6 653 appartements,
+2 852 maisons) ; 9 401 après nettoyage (1,1 % retirées). Découpage chronologique : entraînement du
+01/07/2021 au 31/12/2024 (6 713 ventes), test figé du 01/01/2026 au 30/06/2026 (844 ventes).
+Les ventes de 2025 serviront de lot v2 pour la phase B.
 
-Modèle v1 (Gradient Boosting), mesuré sur le jeu de test :
+Modèle v1 (Random Forest), mesuré sur le jeu de test :
 
 | Modèle | MAE | RMSE | R² | Erreur médiane |
 |---|---|---|---|---|
-| Maison | 52 244 € | 83 745 € | 0,666 | 12,8 % |
-| Maison, baseline linéaire | 58 335 € | 92 233 € | 0,595 | 15,1 % |
-| Appartement | 24 164 € | 36 272 € | 0,754 | 10,4 % |
-| Appartement, baseline linéaire | 31 264 € | 44 405 € | 0,631 | 13,7 % |
+| Maison | 44 291 € | 60 476 € | 0,434 | 18,7 % |
+| Maison, baseline linéaire | 45 583 € | 62 362 € | 0,399 | 21,2 % |
+| Appartement | 19 196 € | 26 924 € | 0,655 | 18,0 % |
+| Appartement, baseline linéaire | 20 769 € | 27 881 € | 0,630 | 21,4 % |
 
-Limite connue : le modèle surestime les biens les moins chers et sous-estime les plus chers, car DVF ne
-contient ni l'état du bien, ni l'étage, ni l'année de construction. Détail dans le notebook 02.
+Limites connues :
 
-Les graphiques sont dans `rapport/figures/`. Les preuves de la phase B (logs, captures de l'app) sont rangées dans `rapport/preuves/`.
+- le gain sur la baseline est faible pour les maisons (2 006 ventes à l'entraînement) ;
+- le modèle surestime fortement les biens les moins chers et sous-estime les plus chers, car DVF ne
+  contient ni l'état du bien, ni l'étage, ni l'année de construction ;
+- DVF ne fournit ni identifiant de vente ni coordonnées : la vente est reconstruite à partir de la date,
+  du prix et du numéro de disposition, et la localisation s'arrête à la section cadastrale.
+
+Le détail et l'interprétation sont dans les deux notebooks. Les graphiques sont dans `rapport/figures/`.
+Les preuves de la phase B (logs, captures de l'app) sont rangées dans `rapport/preuves/`.
 
 ## Règles de travail
 

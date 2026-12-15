@@ -1,12 +1,15 @@
-# Indices Notaires-INSEE des prix des logements anciens — Seine-et-Marne
+# Indices Notaires-INSEE des prix des logements anciens
 
-Fichier `indices_notaires_insee_77.csv` : séries brutes, base 100 en moyenne annuelle 2015.
+Fichier `indices_notaires_insee.csv` : séries brutes, base 100 en moyenne annuelle 2015.
+Elles servent à ramener tous les prix de vente au même trimestre.
 
-| Colonne | Série INSEE | Identifiant |
+| Colonne | Série INSEE utilisée | Identifiant |
 |---|---|---|
-| Maison | Indice des prix des logements anciens - Seine-et-Marne - Maisons - Série brute | 010567018 |
-| Appartement | Indice des prix des logements anciens - Seine-et-Marne - Appartements - Série brute | 010567014 |
+| Maison | Province - Maisons | 010567074 |
+| Appartement | Province : agglomérations de plus de 10 000 habitants - Villes centres - Appartements | 010567070 |
 
-Source : <https://www.insee.fr/fr/statistiques/serie/010567018> et
-<https://www.insee.fr/fr/statistiques/serie/010567014>, parution du 24/11/2026, valeurs relevées le 15/12/2026.
-La valeur du 3e trimestre 2026 est provisoire. L'INSEE révise parfois les derniers trimestres.
+L'INSEE ne publie pas d'indice pour Limoges ni pour la Nouvelle-Aquitaine. Les indices de province sont
+donc une approximation : ils donnent la tendance générale des prix hors Île-de-France, pas celle de Limoges.
+
+Source : `https://www.insee.fr/fr/statistiques/serie/<identifiant>`, parution du 24/11/2026,
+valeurs relevées le 15/12/2026. La valeur du 3e trimestre 2026 est provisoire.

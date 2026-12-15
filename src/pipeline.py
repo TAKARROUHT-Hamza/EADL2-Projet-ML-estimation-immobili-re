@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import time
+import zipfile
 from datetime import datetime
 
 import joblib
@@ -25,42 +26,83 @@ from src import config
 # Étape 1 : ingestion
 # ---------------------------------------------------------------------------
 
-def telecharger_dvf():
-    """Télécharge les fichiers DVF géolocalisés du département, un par année.
+def extraire_commune(archive, sortie):
+    """Lit un fichier national DVF (zip contenant un .txt séparé par « | ») et n'en garde que la commune.
 
-    Un fichier déjà présent dans data/raw n'est pas retéléchargé.
-    Retourne la liste des chemins des fichiers.
+    Le fichier pèse plusieurs centaines de Mo : on le lit par morceaux de 200 000 lignes
+    pour ne jamais le charger en entier en mémoire.
+    """
+    morceaux = []
+    with zipfile.ZipFile(archive) as z, z.open(z.namelist()[0]) as fichier:
+        for morceau in pd.read_csv(fichier, sep="|", dtype=str, chunksize=200_000):
+            garde = (morceau["Code departement"] == config.DEPARTEMENT) & (morceau["Code commune"] == config.COMMUNE)
+            morceaux.append(morceau[garde])
+    extrait = pd.concat(morceaux, ignore_index=True)
+    extrait.to_csv(sortie, index=False)
+    print(f"[ingestion] {archive.name} : {len(extrait):,} lignes pour {config.VILLE}")
+
+
+def telecharger_dvf():
+    """Télécharge les fichiers officiels DVF et en extrait les lignes de la commune étudiée.
+
+    Un extrait déjà présent dans data/raw n'est pas refait ; une archive déjà présente n'est pas
+    retéléchargée. Retourne la liste des chemins des extraits (un CSV par fichier DVF).
     """
     config.DATA_RAW.mkdir(parents=True, exist_ok=True)
-    chemins = []
-    for annee in config.ANNEES:
-        chemin = config.DATA_RAW / f"dvf_{config.DEPARTEMENT}_{annee}.csv.gz"
-        if not chemin.exists():
-            url = f"{config.URL_DVF}/{annee}/departements/{config.DEPARTEMENT}.csv.gz"
-            print(f"[ingestion] téléchargement de {url}")
-            reponse = requests.get(url, timeout=120)
-            reponse.raise_for_status()  # arrête le pipeline si le fichier est introuvable
-            chemin.write_bytes(reponse.content)
-        chemins.append(chemin)
-    return chemins
+    extraits = []
+    for nom, url in config.FICHIERS_DVF.items():
+        extrait = config.DATA_RAW / f"dvf_{config.VILLE.lower()}_{nom}.csv"
+        if not extrait.exists():
+            archive = config.DATA_RAW / url.split("/")[-1]
+            if not archive.exists():
+                print(f"[ingestion] téléchargement de {url}")
+                with requests.get(url, stream=True, timeout=300) as reponse:
+                    reponse.raise_for_status()  # arrête le pipeline si le fichier est introuvable
+                    with open(archive, "wb") as sortie:
+                        for bloc in reponse.iter_content(chunk_size=1 << 20):
+                            sortie.write(bloc)
+            extraire_commune(archive, extrait)
+        extraits.append(extrait)
+    return extraits
+
+
+# Noms des colonnes DVF utilisées -> noms courts utilisés dans tout le projet
+RENOMMAGE = {
+    "No disposition": "numero_disposition", "Date mutation": "date_mutation",
+    "Nature mutation": "nature_mutation", "Valeur fonciere": "valeur_fonciere",
+    "Type de voie": "type_voie", "Voie": "voie", "Code postal": "code_postal",
+    "Section": "section", "No plan": "numero_plan", "1er lot": "lot1_numero",
+    "Surface Carrez du 1er lot": "lot1_surface_carrez", "Nombre de lots": "nombre_lots",
+    "Type local": "type_local", "Surface reelle bati": "surface_reelle_bati",
+    "Nombre pieces principales": "nombre_pieces_principales",
+    "Nature culture": "nature_culture", "Surface terrain": "surface_terrain",
+}
 
 
 def charger_dvf():
-    """Charge toutes les années DVF dans un seul DataFrame (données brutes, non filtrées)."""
-    chemins = telecharger_dvf()
-    # Les codes (postal, commune, lots…) sont lus comme du texte pour garder les zéros de tête.
-    colonnes_texte = {
-        "code_postal": str, "code_commune": str, "code_departement": str,
-        "adresse_numero": str, "adresse_suffixe": str, "adresse_code_voie": str,
-        "ancien_code_commune": str, "numero_volume": str,
-        "lot1_numero": str, "lot2_numero": str, "lot3_numero": str,
-        "lot4_numero": str, "lot5_numero": str,
-    }
-    df = pd.concat(
-        [pd.read_csv(c, dtype=colonnes_texte, parse_dates=["date_mutation"]) for c in chemins],
-        ignore_index=True,
-    )
-    print(f"[ingestion] {len(df):,} lignes brutes, {df.shape[1]} colonnes, "
+    """Charge les lignes DVF brutes de la commune étudiée et les met en forme.
+
+    Les fichiers officiels sont du texte : les dates sont en jj/mm/aaaa, les nombres ont une
+    virgule décimale, et il n'y a ni identifiant de vente ni coordonnées. On convertit les types
+    et on reconstruit trois colonnes utiles : l'identifiant de vente, la parcelle et le nom de la rue.
+    """
+    df = pd.concat([pd.read_csv(c, dtype=str) for c in telecharger_dvf()], ignore_index=True)
+    df = df.rename(columns=RENOMMAGE)
+
+    df["date_mutation"] = pd.to_datetime(df["date_mutation"], format="%d/%m/%Y")
+    for colonne in ["valeur_fonciere", "lot1_surface_carrez", "surface_reelle_bati",
+                    "nombre_pieces_principales", "nombre_lots", "surface_terrain"]:
+        df[colonne] = pd.to_numeric(df[colonne].str.replace(",", "."), errors="coerce")
+
+    # Une vente = même date, même prix, même numéro de disposition (DVF ne fournit pas d'identifiant)
+    df["id_mutation"] = (df["date_mutation"].dt.strftime("%Y-%m-%d") + "_"
+                         + df["valeur_fonciere"].astype(str) + "_" + df["numero_disposition"])
+    df["id_parcelle"] = df["section"] + df["numero_plan"]
+    df["adresse_nom_voie"] = (df["type_voie"].fillna("") + " " + df["voie"].fillna("")).str.strip()
+    df["adresse_nom_voie"] = df["adresse_nom_voie"].replace("", pd.NA)
+
+    df = df[df["date_mutation"].between(config.DATE_DEBUT, config.DATE_FIN)].reset_index(drop=True)
+    print(f"[ingestion] {config.VILLE} : {len(df):,} lignes brutes, {df.shape[1]} colonnes, "
           f"du {df.date_mutation.min():%d/%m/%Y} au {df.date_mutation.max():%d/%m/%Y}")
     return df
 
@@ -95,7 +137,7 @@ def regrouper_par_vente(df):
     garde = logements["id_mutation"].isin(ids_un_logement) & ~logements["id_mutation"].isin(ids_commerce)
     colonnes = ["id_mutation", "date_mutation", "valeur_fonciere", "type_local",
                 "surface_reelle_bati", "nombre_pieces_principales", "nombre_lots",
-                "code_postal", "code_commune", "nom_commune", "longitude", "latitude"]
+                "adresse_nom_voie", "code_postal", "section"]
     resultat = logements.loc[garde, colonnes].copy()
 
     # 4. Terrain total de la vente : somme des parcelles (chaque parcelle/nature comptée une fois)
@@ -134,8 +176,8 @@ def _lignes_a_rejeter(ventes):
                                         | (ventes["nombre_pieces_principales"] < 1)),
         "surface trop grande": surface > surface_max,
         "prix au m² invraisemblable": (prix_m2 < config.PRIX_M2_MIN) | (prix_m2 > config.PRIX_M2_MAX),
-        "coordonnées manquantes": ventes["longitude"].isna() | ventes["latitude"].isna(),
-        "terrain de maison > 1 ha": maison & (ventes["surface_terrain"] > config.TERRAIN_MAX_MAISON),
+        "section cadastrale manquante": ventes["section"].isna(),
+        "terrain de maison trop grand": maison & (ventes["surface_terrain"] > config.TERRAIN_MAX_MAISON),
     }
 
 
@@ -161,13 +203,13 @@ def controler_qualite(ventes, nom="jeu"):
         erreurs.append(f"types de bien inconnus : {types_inconnus}")
     if ventes["id_mutation"].duplicated().any():
         erreurs.append(f"{ventes['id_mutation'].duplicated().sum()} ventes en double")
-    hors_zone = ~ventes["code_commune"].astype(str).str.startswith(config.DEPARTEMENT)
-    if hors_zone.any():
-        erreurs.append(f"{hors_zone.sum()} ventes hors du département {config.DEPARTEMENT}")
+    hors_periode = ~ventes["date_mutation"].between(config.DATE_DEBUT, config.DATE_FIN)
+    if hors_periode.any():
+        erreurs.append(f"{hors_periode.sum()} ventes hors de la période {config.DATE_DEBUT} - {config.DATE_FIN}")
 
     # 2. Manquants sur les colonnes critiques
     critiques = ["valeur_fonciere", "type_local", "surface_reelle_bati",
-                 "nombre_pieces_principales", "date_mutation", "longitude", "latitude"]
+                 "nombre_pieces_principales", "date_mutation", "section"]
     manquants = ventes[critiques].isna().mean()
     for colonne, taux in manquants[manquants > config.MAX_MANQUANTS].items():
         erreurs.append(f"{taux:.1%} de manquants dans {colonne} (maximum {config.MAX_MANQUANTS:.0%})")
@@ -246,30 +288,27 @@ def decouper(ventes):
 def calculer_prix_m2_reference(entrainement):
     """Calcule le prix médian au m² par zone, sur le jeu d'entraînement uniquement.
 
-    Trois niveaux, par type de bien : commune, code postal, département. Une zone n'est
-    retenue que si elle compte au moins MIN_VENTES_ZONE ventes. Le résultat est un simple
-    dictionnaire, sauvegardé avec le modèle pour que l'app applique les mêmes valeurs.
+    Trois niveaux : section cadastrale, code postal, ville entière. Une zone n'est retenue
+    que si elle compte au moins MIN_VENTES_ZONE ventes. Le résultat est un simple dictionnaire,
+    sauvegardé avec le modèle pour que l'app applique les mêmes valeurs.
+    (La fonction est appelée séparément pour les maisons et pour les appartements.)
     """
     donnees = entrainement.assign(prix_m2=entrainement["prix_actualise"] / entrainement["surface_reelle_bati"])
     reference = {}
-    for niveau in ["code_commune", "code_postal"]:
-        zones = donnees.groupby(["type_local", niveau])["prix_m2"].agg(["median", "size"])
+    for niveau in ["section", "code_postal"]:
+        zones = donnees.groupby(niveau)["prix_m2"].agg(["median", "size"])
         zones = zones[zones["size"] >= config.MIN_VENTES_ZONE]
-        reference[niveau] = zones["median"].round(0).to_dict()   # clé : (type de bien, code)
-    reference["departement"] = donnees.groupby("type_local")["prix_m2"].median().round(0).to_dict()
+        reference[niveau] = zones["median"].round(0).to_dict()
+    reference["ville"] = round(float(donnees["prix_m2"].median()))
     return reference
 
 
 def ajouter_prix_m2_reference(ventes, reference):
-    """Ajoute la colonne prix_m2_ref : commune si elle est connue, sinon code postal, sinon département."""
+    """Ajoute la colonne prix_m2_ref : section si elle est connue, sinon code postal, sinon ville."""
     ventes = ventes.copy()
-    cle_commune = list(zip(ventes["type_local"], ventes["code_commune"]))
-    cle_postal = list(zip(ventes["type_local"], ventes["code_postal"]))
-    ventes["prix_m2_ref"] = (
-        pd.Series(cle_commune, index=ventes.index).map(reference["code_commune"])
-        .fillna(pd.Series(cle_postal, index=ventes.index).map(reference["code_postal"]))
-        .fillna(ventes["type_local"].map(reference["departement"]))
-    )
+    ventes["prix_m2_ref"] = (ventes["section"].map(reference["section"])
+                             .fillna(ventes["code_postal"].map(reference["code_postal"]))
+                             .fillna(reference["ville"]))
     return ventes
 
 
@@ -279,7 +318,7 @@ def charger_lots():
     for chemin in sorted(config.DATA_INCOMING.glob("*.csv")):
         lots[chemin.name] = pd.read_csv(
             chemin, parse_dates=["date_mutation"],
-            dtype={"code_postal": str, "code_commune": str, "id_mutation": str})
+            dtype={"code_postal": str, "section": str, "id_mutation": str})
         print(f"[ingestion] lot {chemin.name} : {len(lots[chemin.name]):,} lignes")
     return lots
 
@@ -313,26 +352,30 @@ def preparer_donnees():
 # ---------------------------------------------------------------------------
 
 def creer_modele(algorithme):
-    """Retourne un modèle scikit-learn non entraîné."""
+    """Retourne un modèle scikit-learn non entraîné.
+
+    Les réglages limitent la complexité (au moins 5 ventes par feuille pour la forêt, 30 pour le
+    boosting) : avec quelques milliers de ventes, un modèle trop libre apprend ses données par cœur.
+    """
     if algorithme == "lineaire":      # baseline
         return LinearRegression()
-    if algorithme == "foret":         # forêt bornée (feuilles >= 10 ventes) pour limiter la taille du fichier
-        return RandomForestRegressor(n_estimators=100, min_samples_leaf=10, max_features=0.5,
+    if algorithme == "foret":
+        return RandomForestRegressor(n_estimators=300, min_samples_leaf=5, max_features=0.5,
                                      n_jobs=-1, random_state=0)
     if algorithme == "boosting":
-        return HistGradientBoostingRegressor(max_iter=400, learning_rate=0.05, random_state=0)
+        return HistGradientBoostingRegressor(max_iter=100, learning_rate=0.05, min_samples_leaf=30,
+                                             random_state=0)
     raise ValueError(f"algorithme inconnu : {algorithme}")
 
 
-def estimer(artefact, code_commune, surface, pieces, surface_terrain=0, nb_dependances=0, nombre_lots=0):
+def estimer(artefact, rue, surface, pieces, surface_terrain=0, nb_dependances=0, nombre_lots=0):
     """Estime le prix d'un bien décrit par l'utilisateur (fonction appelée par l'app Flask)."""
-    commune = artefact["communes"][code_commune]
+    zone = artefact["rues"][rue]
     bien = pd.DataFrame([{
         "type_local": artefact["type_bien"], "surface_reelle_bati": surface,
         "nombre_pieces_principales": pieces, "surface_terrain": surface_terrain,
         "nb_dependances": nb_dependances, "nombre_lots": nombre_lots,
-        "code_commune": code_commune, "code_postal": commune["code_postal"],
-        "longitude": commune["longitude"], "latitude": commune["latitude"]}])
+        "code_postal": zone["code_postal"], "section": zone["section"]}])
     return float(predire(artefact, bien)[0])
 
 
@@ -353,25 +396,24 @@ def predire(artefact, ventes):
     return artefact["modele"].predict(donnees[artefact["variables"]])
 
 
-def table_communes(entrainement):
-    """Pour chaque commune : nom, code postal le plus fréquent et position moyenne des ventes.
+def table_rues(entrainement):
+    """Pour chaque rue : code postal et section cadastrale les plus fréquents parmi ses ventes.
 
-    Sert à l'app : l'utilisateur choisit une commune, on en déduit les coordonnées.
+    Sert à l'app : l'utilisateur choisit une rue, on en déduit la zone du bien.
     """
-    communes = entrainement.groupby("code_commune").agg(
-        nom=("nom_commune", "first"),
+    rues = entrainement.dropna(subset=["adresse_nom_voie"]).groupby("adresse_nom_voie").agg(
         code_postal=("code_postal", lambda s: s.mode().iloc[0]),
-        longitude=("longitude", "mean"), latitude=("latitude", "mean"))
-    return communes.round(5).to_dict("index")
+        section=("section", lambda s: s.mode().iloc[0]))
+    return rues.to_dict("index")
 
 
 def entrainer(entrainement, algorithme=None):
     """Entraîne un modèle par type de bien avec l'algorithme de production."""
     algorithme = algorithme or config.ALGORITHME
     artefacts = {t: entrainer_un_modele(entrainement, t, algorithme) for t in config.TYPES_BIEN}
-    communes = table_communes(entrainement)
+    rues = table_rues(entrainement)
     for artefact in artefacts.values():
-        artefact["communes"] = communes
+        artefact["rues"] = rues
     for t, a in artefacts.items():
         print(f"[entraînement] {t} : {algorithme} entraîné sur {a['nb_ventes']:,} ventes")
     return artefacts

@@ -1,20 +1,20 @@
-[ingestion] 369,120 lignes brutes, 40 colonnes, du 04/01/2021 au 31/12/2025
-[regroupement] 117,512 ventes -> 89,531 avec logement -> 84,712 ventes d'un seul logement
-[qualité] DVF (base + test) accepté : 70,177 lignes, manquants max 1.1%, lignes aberrantes 2.2%
-[nettoyage] prix manquant ou symbolique      -   64
-[nettoyage] surface ou pièces invalides      -   36
-[nettoyage] surface trop grande              -   39
-[nettoyage] prix au m² invraisemblable       -  403
-[nettoyage] coordonnées manquantes           -  784
-[nettoyage] terrain de maison > 1 ha         -  238
-[nettoyage] 70,177 -> 68,613 ventes (2.2% retirées)
-[actualisation] prix ramenés au 2025T4, coefficient de 0.879 à 1.003
-[découpage] entraînement 60,276 ventes, test 8,337 ventes
-[entraînement] Maison : boosting entraîné sur 36,857 ventes
-[entraînement] Appartement : boosting entraîné sur 23,419 ventes
-[évaluation] Maison       nouveau MAE 52,244 € (R² 0.666) | baseline linéaire MAE 58,335 € -> PROMU
-[évaluation] Appartement  nouveau MAE 24,164 € (R² 0.754) | baseline linéaire MAE 31,264 € -> PROMU
-[sauvegarde] models/v1/maison.joblib (0.3 Mo)
-[sauvegarde] models/v1/appartement.joblib (0.4 Mo)
+[ingestion] Limoges : 34,599 lignes brutes, 46 colonnes, du 01/07/2021 au 30/06/2026
+[regroupement] 12,486 ventes -> 10,584 avec logement -> 9,505 ventes d'un seul logement
+[qualité] DVF (base + test) accepté : 7,642 lignes, manquants max 0.0%, lignes aberrantes 1.1%
+[nettoyage] prix manquant ou symbolique      -    6
+[nettoyage] surface ou pièces invalides      -    6
+[nettoyage] surface trop grande              -    7
+[nettoyage] prix au m² invraisemblable       -   39
+[nettoyage] section cadastrale manquante     -    2
+[nettoyage] terrain de maison trop grand     -   25
+[nettoyage] 7,642 -> 7,557 ventes (1.1% retirées)
+[actualisation] prix ramenés au 2026T2, coefficient de 0.930 à 1.019
+[découpage] entraînement 6,713 ventes, test 844 ventes
+[entraînement] Maison : foret entraîné sur 2,006 ventes
+[entraînement] Appartement : foret entraîné sur 4,707 ventes
+[évaluation] Maison       nouveau MAE 44,291 € (R² 0.434) | baseline linéaire MAE 45,583 € -> PROMU
+[évaluation] Appartement  nouveau MAE 19,196 € (R² 0.655) | baseline linéaire MAE 20,769 € -> PROMU
+[sauvegarde] models/v1/maison.joblib (2.6 Mo)
+[sauvegarde] models/v1/appartement.joblib (4.6 Mo)
 [sauvegarde] v1 enregistrée, en production : {'Maison': 'v1', 'Appartement': 'v1'}
-[pipeline] terminé en 12.4 s : v1 promue, à redéployer
+[pipeline] terminé en 1.1 s : v1 promue, à redéployer

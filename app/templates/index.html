@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Estimation immobilière — Seine-et-Marne</title>
+  <title>Estimation immobilière — {{ ville }}</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header>
-    <p class="surtitre">Seine-et-Marne (77) · données DVF 2021-2025</p>
+    <p class="surtitre">{{ ville }} · données DVF, juillet 2021 à juin 2026</p>
     <h1>Estimation du prix de vente</h1>
-    <p class="chapeau">Maison ou appartement ancien, à partir de sa surface, de ses pièces et de sa commune.</p>
+    <p class="chapeau">Maison ou appartement ancien, à partir de sa surface, de ses pièces et de sa rue.</p>
   </header>
 
   <main>
@@ -24,13 +24,12 @@
         {% endfor %}
       </fieldset>
 
-      <label for="code_commune">Commune</label>
-      <select id="code_commune" name="code_commune" required>
-        <option value="">Choisir une commune…</option>
-        {% for code, nom, code_postal in communes %}
-        <option value="{{ code }}" {% if saisie.get("code_commune") == code %}selected{% endif %}>{{ nom }} ({{ code_postal }})</option>
-        {% endfor %}
-      </select>
+      <label for="rue">Rue</label>
+      <input id="rue" name="rue" list="liste-rues" required autocomplete="off"
+             placeholder="Commencez à taper : AV GEORGES DUMAS, RUE…" value="{{ saisie.get('rue', '') }}">
+      <datalist id="liste-rues">
+        {% for rue in rues %}<option value="{{ rue }}">{% endfor %}
+      </datalist>
 
       <div class="ligne">
         <div>
@@ -48,7 +47,7 @@
       <div class="ligne">
         <div id="champ-terrain">
           <label for="surface_terrain">Terrain (m²)</label>
-          <input id="surface_terrain" name="surface_terrain" type="number" min="0" max="10000" step="1"
+          <input id="surface_terrain" name="surface_terrain" type="number" min="0" max="{{ terrain_max }}" step="1"
                  value="{{ saisie.get('surface_terrain', '') }}" placeholder="0 si aucun">
         </div>
         <div>
@@ -64,7 +63,7 @@
 
     <section class="resultat" aria-live="polite">
       {% if resultat %}
-      <p class="etiquette">Prix estimé · {{ saisie.get("type_bien") }} à {{ resultat.commune }}</p>
+      <p class="etiquette">Prix estimé · {{ saisie.get("type_bien") }}, {{ resultat.rue|title }}, {{ ville }}</p>
       <p class="prix">{{ "{:,.0f}".format(resultat.prix_estime).replace(",", " ") }} €</p>
       <p class="fourchette">Fourchette indicative :
         {{ "{:,.0f}".format(resultat.fourchette_basse).replace(",", " ") }} € à
@@ -76,7 +75,8 @@
       </dl>
       <p class="note">La fourchette correspond à l'erreur médiane du modèle sur le jeu de test
         ({{ resultat.erreur_mediane_pct|string|replace(".", ",") }} %) : une estimation sur deux tombe dedans. Le modèle ne connaît
-        ni l'état du bien, ni l'étage, ni l'année de construction.</p>
+        ni l'état du bien, ni l'étage, ni l'année de construction : il convient pour un bien standard,
+        pas pour un bien à rénover ou haut de gamme.</p>
       {% else %}
       <p class="etiquette">Prix estimé</p>
       <p class="prix vide">— €</p>
