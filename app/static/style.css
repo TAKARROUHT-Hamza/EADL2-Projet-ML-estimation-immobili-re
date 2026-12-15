@@ -1,0 +1,61 @@
+/* Feuille de style de l'app : sobre, deux colonnes sur grand écran, une seule sur mobile */
+:root {
+  --fond: #f6f3ec;
+  --carte: #fffdf8;
+  --encre: #1d2b27;
+  --encre-douce: #5b6a64;
+  --accent: #1f5c4a;
+  --trait: #d9d3c4;
+  --alerte: #a3341f;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 2.5rem 1.25rem 3rem;
+  background: var(--fond); color: var(--encre);
+  font: 16px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+header, main, footer { max-width: 60rem; margin: 0 auto; }
+.surtitre { margin: 0; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--encre-douce); }
+h1 { margin: .2rem 0 .3rem; font: 600 2.3rem/1.15 Georgia, "Times New Roman", serif; }
+.chapeau { margin: 0 0 2rem; color: var(--encre-douce); }
+
+main { display: grid; grid-template-columns: 1.1fr .9fr; gap: 2rem; align-items: start; }
+form, .resultat { background: var(--carte); border: 1px solid var(--trait); padding: 1.6rem; }
+label, legend { display: block; margin-bottom: .3rem; font-size: .9rem; font-weight: 600; }
+fieldset { border: 0; margin: 0 0 1.2rem; padding: 0; }
+.type label { display: inline-block; margin-right: 1.4rem; font-weight: 400; font-size: 1rem; }
+select, input[type=number] {
+  width: 100%; padding: .6rem .7rem; margin-bottom: 1.1rem;
+  border: 1px solid var(--trait); background: #fff; color: inherit; font: inherit;
+}
+select:focus, input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ligne { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+button {
+  width: 100%; padding: .8rem; border: 0; cursor: pointer;
+  background: var(--accent); color: #fff; font: 600 1rem inherit;
+}
+button:hover { background: #17463a; }
+.erreur { margin: 1rem 0 0; color: var(--alerte); font-weight: 600; }
+
+.resultat { border-top: 4px solid var(--accent); }
+.etiquette { margin: 0; font-size: .85rem; color: var(--encre-douce); }
+.prix { margin: .2rem 0 .4rem; font: 600 2.8rem/1.1 Georgia, serif; font-variant-numeric: tabular-nums; }
+.prix.vide { color: var(--trait); }
+.fourchette { margin: 0 0 1.2rem; }
+dl { margin: 0 0 1.2rem; border-top: 1px solid var(--trait); }
+dl div { display: flex; justify-content: space-between; padding: .5rem 0; border-bottom: 1px solid var(--trait); }
+dt { color: var(--encre-douce); } dd { margin: 0; font-weight: 600; }
+.note { margin: 0; font-size: .85rem; color: var(--encre-douce); }
+
+footer { margin-top: 2.5rem; font-size: .9rem; color: var(--encre-douce); }
+footer h2 { margin: 0 0 .6rem; font-size: 1rem; color: var(--encre); }
+table { width: 100%; border-collapse: collapse; margin-bottom: .8rem; color: var(--encre); }
+th, td { padding: .45rem .6rem .45rem 0; text-align: left; border-bottom: 1px solid var(--trait); }
+th { font-size: .8rem; font-weight: 600; color: var(--encre-douce); }
+code { font-size: .85em; }
+
+@media (max-width: 720px) {
+  main { grid-template-columns: 1fr; }
+  h1 { font-size: 1.8rem; }
+  footer { overflow-x: auto; }
+}

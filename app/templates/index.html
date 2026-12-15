@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Estimation immobilière — Seine-et-Marne</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <p class="surtitre">Seine-et-Marne (77) · données DVF 2021-2025</p>
+    <h1>Estimation du prix de vente</h1>
+    <p class="chapeau">Maison ou appartement ancien, à partir de sa surface, de ses pièces et de sa commune.</p>
+  </header>
+
+  <main>
+    <form method="post" action="/">
+      <fieldset class="type">
+        <legend>Type de bien</legend>
+        {% for type in ["Maison", "Appartement"] %}
+        <label><input type="radio" name="type_bien" value="{{ type }}"
+               {% if saisie.get("type_bien", "Maison") == type %}checked{% endif %}> {{ type }}</label>
+        {% endfor %}
+      </fieldset>
+
+      <label for="code_commune">Commune</label>
+      <select id="code_commune" name="code_commune" required>
+        <option value="">Choisir une commune…</option>
+        {% for code, nom, code_postal in communes %}
+        <option value="{{ code }}" {% if saisie.get("code_commune") == code %}selected{% endif %}>{{ nom }} ({{ code_postal }})</option>
+        {% endfor %}
+      </select>
+
+      <div class="ligne">
+        <div>
+          <label for="surface">Surface habitable (m²)</label>
+          <input id="surface" name="surface" type="number" min="9" max="400" step="1" required
+                 value="{{ saisie.get('surface', '') }}">
+        </div>
+        <div>
+          <label for="pieces">Pièces principales</label>
+          <input id="pieces" name="pieces" type="number" min="1" max="15" step="1" required
+                 value="{{ saisie.get('pieces', '') }}">
+        </div>
+      </div>
+
+      <div class="ligne">
+        <div id="champ-terrain">
+          <label for="surface_terrain">Terrain (m²)</label>
+          <input id="surface_terrain" name="surface_terrain" type="number" min="0" max="10000" step="1"
+                 value="{{ saisie.get('surface_terrain', '') }}" placeholder="0 si aucun">
+        </div>
+        <div>
+          <label for="nb_dependances">Dépendances (garage, cave…)</label>
+          <input id="nb_dependances" name="nb_dependances" type="number" min="0" max="10" step="1"
+                 value="{{ saisie.get('nb_dependances', '0') }}">
+        </div>
+      </div>
+
+      <button type="submit">Estimer le prix</button>
+      {% if erreur %}<p class="erreur" role="alert">{{ erreur }}</p>{% endif %}
+    </form>
+
+    <section class="resultat" aria-live="polite">
+      {% if resultat %}
+      <p class="etiquette">Prix estimé · {{ saisie.get("type_bien") }} à {{ resultat.commune }}</p>
+      <p class="prix">{{ "{:,.0f}".format(resultat.prix_estime).replace(",", " ") }} €</p>
+      <p class="fourchette">Fourchette indicative :
+        {{ "{:,.0f}".format(resultat.fourchette_basse).replace(",", " ") }} € à
+        {{ "{:,.0f}".format(resultat.fourchette_haute).replace(",", " ") }} €</p>
+      <dl>
+        <div><dt>Prix au m²</dt><dd>{{ "{:,.0f}".format(resultat.prix_m2).replace(",", " ") }} €</dd></div>
+        <div><dt>Modèle utilisé</dt><dd>{{ resultat.version_modele }}</dd></div>
+        <div><dt>Valeur au</dt><dd>{{ reference[4:] }} {{ reference[:4] }}</dd></div>
+      </dl>
+      <p class="note">La fourchette correspond à l'erreur médiane du modèle sur le jeu de test
+        ({{ resultat.erreur_mediane_pct|string|replace(".", ",") }} %) : une estimation sur deux tombe dedans. Le modèle ne connaît
+        ni l'état du bien, ni l'étage, ni l'année de construction.</p>
+      {% else %}
+      <p class="etiquette">Prix estimé</p>
+      <p class="prix vide">— €</p>
+      <p class="note">Renseignez le bien puis lancez l'estimation.</p>
+      {% endif %}
+    </section>
+  </main>
+
+  <footer>
+    <h2>Modèles en production</h2>
+    <table>
+      <thead><tr><th>Type</th><th>Version</th><th>Mise en production</th><th>Erreur absolue moyenne</th><th>Erreur médiane</th><th>R²</th></tr></thead>
+      <tbody>
+        {% for type, m in modeles.items() %}
+        <tr><td>{{ type }}</td><td>{{ m.version }}</td><td>{{ m.date[8:10] }}/{{ m.date[5:7] }}/{{ m.date[:4] }}</td>
+            <td>{{ "{:,.0f}".format(m.mesures.mae).replace(",", " ") }} €</td>
+            <td>{{ m.mesures.erreur_mediane_pct|string|replace(".", ",") }} %</td><td>{{ m.mesures.r2|string|replace(".", ",") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p>Métriques mesurées sur le jeu de test (ventes du second semestre 2025). API : <code>POST /api/estimer</code>, <code>GET /api/version</code>.</p>
+  </footer>
+
+  <script>
+    // Le terrain ne concerne que les maisons : on masque le champ pour un appartement
+    const terrain = document.getElementById("champ-terrain");
+    const surface = document.getElementById("surface");
+    function adapter() {
+      const maison = document.querySelector("input[name=type_bien]:checked").value === "Maison";
+      terrain.hidden = !maison;
+      surface.max = maison ? 400 : 200;
+    }
+    document.querySelectorAll("input[name=type_bien]").forEach(r => r.addEventListener("change", adapter));
+    adapter();
+  </script>
+</body>
+</html>
